@@ -1,4 +1,4 @@
-import { streamAnswer } from "@/lib/rag";
+import { streamAnswer, type Turn } from "@/lib/rag";
 import { INDEX_NAME } from "@/lib/pinecone";
 import { clientKey, consume, limitHeaders, peek, refund } from "@/lib/rate-limit";
 
@@ -7,6 +7,18 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60; // cold start may download the embedding model
 
 const MAX_LEN = 1000;
+const MAX_HISTORY = 6; // last 3 exchanges
+const MAX_HISTORY_LEN = 1500; // chars per earlier turn
+
+/** Keep only well-formed recent turns from the client (never trust it blindly). */
+function cleanHistory(raw: unknown): Turn[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((t): t is Turn =>
+      !!t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string" && t.content.trim() !== "")
+    .slice(-MAX_HISTORY)
+    .map((t) => ({ role: t.role, content: t.content.slice(0, MAX_HISTORY_LEN) }));
+}
 const text = (body: string, status: number, headers: Record<string, string> = {}) =>
   new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", ...headers } });
 
@@ -20,7 +32,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as { message?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { message?: unknown; history?: unknown } | null;
   const message = typeof body?.message === "string" ? body.message.trim() : "";
   if (!message) return text("Missing 'message'.", 400);
   if (message.length > MAX_LEN) return text(`Please keep questions under ${MAX_LEN} characters.`, 413);
@@ -39,7 +51,7 @@ export async function POST(req: Request) {
 
   let completion;
   try {
-    completion = await streamAnswer(message);
+    completion = await streamAnswer(message, cleanHistory(body?.history));
   } catch (err) {
     console.error(err);
     await refund(key).catch(() => {}); // our failure shouldn't cost the visitor a message

@@ -40,6 +40,11 @@ export default function Chat() {
     if (!question || busy || exhausted) return;
     setInput("");
     setBusy(true);
+    // Earlier finished turns, sent so follow-up questions have context.
+    const history = messages
+      .filter((m) => m.text)
+      .slice(-6)
+      .map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: m.text }));
     setMessages((m) => [...m, { role: "user", text: question, time: now() }, { role: "bot", text: "", time: now() }]);
 
     const setBot = (fn: (t: string) => string) =>
@@ -49,7 +54,7 @@ export default function Chat() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: question }),
+        body: JSON.stringify({ message: question, history }),
       });
       updateQuota(res);
       if (!res.ok || !res.body) {

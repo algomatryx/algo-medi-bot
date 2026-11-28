@@ -20,6 +20,8 @@ Credits (must stay in footer, OG image, llms.txt): **Made with ❤ by Algo Matry
 - `components/Chat.tsx` — client chat UI; POSTs `{message}` to `/api/chat`, reads the streamed text response. Renders text as text (never HTML).
 - `app/api/chat/route.ts` — validates input (≤1000 chars), calls `lib/rag.ts`, streams OpenAI deltas as `text/plain`. Returns 503 with a helpful message when the Pinecone index is missing.
 - `lib/rag.ts` — embed query → Pinecone top-3 (`metadata.text`) → stuff into `lib/prompt.ts` system prompt → OpenAI streaming completion. Model `gpt-4o-mini` (cost-optimised; `OPENAI_MODEL`), `max_completion_tokens` 300 (`OPENAI_MAX_TOKENS`), temperature 0.2.
+- `lib/prompt.ts` — MediBot system prompt: identity + credits, answer medical Qs only from Context (≤3 sentences), handle greetings/about-me/off-topic/emergencies, no diagnosis, never mention "context". **Medicine rule: never give doses/amounts/frequency (the source is a 2002 book), always point to label/pharmacist, mandatory aspirin–Reye's syndrome warning, say when to see a doctor.** Don't loosen this without the user's say-so.
+- Conversation memory: `Chat.tsx` sends the last 6 finished turns as `history`; the route sanitises them (`cleanHistory`, ≤1500 chars each). When history exists, `rag.ts` first rewrites the message into a standalone question (`standaloneQuestion`, small gpt-4o-mini call) and uses THAT for vector search; the answer call gets the full history.
 - `lib/embeddings.ts` — Transformers.js `Xenova/all-MiniLM-L6-v2`, mean-pooled + normalized, 384 dims (same model as the Python app).
 - `lib/ingest.ts` — pdf-parse v2 (`PDFParse`, one doc per page) + `RecursiveCharacterTextSplitter` (500/20).
 - `lib/pinecone.ts` — client + `INDEX_NAME` (`PINECONE_INDEX` env, default `medical-bot`).
@@ -58,3 +60,5 @@ Credits (must stay in footer, OG image, llms.txt): **Made with ❤ by Algo Matry
 - 2026-11-28 — Rebuilt as Next.js 16 + TS with SEO/GEO/AEO (metadata, JSON-LD, FAQ, robots, sitemap, llms.txt, OG image, manifest), streaming answers, Algo Matryx / Mofizul footer credits, CLAUDE.md.
 - 2026-11-28 — Added per-IP rate limit (5 messages / 24 h), quota display in chat UI, FAQ mention.
 - 2026-11-28 — Switched to gpt-4o-mini (+300 token cap) for cost; Upstash Redis rate-limit backend; Vercel packaging (trace includes/excludes, .npmrc, /tmp model cache); pushed to GitHub.
+- 2026-11-28 — Fixed weak replies ("I don't know" to "what about you"): real MediBot system prompt, conversation history, follow-up query rewriting. Verified: identity, creator, follow-ups (acne → treatment), off-topic, emergency, 6th-message 429.
+- 2026-11-28 — Safety: bot gave an aspirin dose ("1–2 tablets every 3–4 h") with no child warning. Added strict medicine rules to the prompt; verified no doses, clear "no" to aspirin for a 10-year-old.
