@@ -10,17 +10,17 @@ rebuilt as **Next.js 16 App Router + TypeScript**, optimised for SEO, GEO (gener
 Credits (must stay in footer, OG image, llms.txt): **Made with ❤ by Algo Matryx (https://algomatryx.com/) · Concept by Mofizul (https://mofizul.com/)**.
 
 ## Commands
-- `npm run dev` — dev server on :3000
-- `npm run build` / `npm start` — production
+- `npm run dev` — dev server on :3000 (hot reload; use this while iterating)
+- `npm run build` / `npm start` — production. **`npm start` does NOT pick up code changes**: stop it, rebuild, restart. (The user once saw old behaviour because their `npm start` predated the fix.)
 - `npm run typecheck` — `tsc --noEmit`
 - `npm run store-index` — parse `data/*.pdf` → chunks → embeddings → upsert to Pinecone (run via `tsx`). Creates/writes to the user's Pinecone account: **ask before running**.
 
 ## Architecture
 - `app/page.tsx` — server-rendered landing page: H1, answer-first intro, `<Chat/>`, disclaimer, How it works, FAQ, last-updated, `<Footer/>`, `<JsonLd/>`.
-- `components/Chat.tsx` — client chat UI; POSTs `{message}` to `/api/chat`, reads the streamed text response. Renders text as text (never HTML).
+- `components/Chat.tsx` — client chat UI; POSTs `{message, history}` to `/api/chat`, reads the streamed text response. Renders text as text (never HTML).
 - `app/api/chat/route.ts` — validates input (≤1000 chars), calls `lib/rag.ts`, streams OpenAI deltas as `text/plain`. Returns 503 with a helpful message when the Pinecone index is missing.
 - `lib/rag.ts` — embed query → Pinecone top-3 (`metadata.text`) → stuff into `lib/prompt.ts` system prompt → OpenAI streaming completion. Model `gpt-4o-mini` (cost-optimised; `OPENAI_MODEL`), `max_completion_tokens` 300 (`OPENAI_MAX_TOKENS`), temperature 0.2.
-- `lib/prompt.ts` — MediBot system prompt: identity + credits, answer medical Qs only from Context (≤3 sentences), handle greetings/about-me/off-topic/emergencies, no diagnosis, never mention "context". **Medicine rule: never give doses/amounts/frequency (the source is a 2002 book), always point to label/pharmacist, mandatory aspirin–Reye's syndrome warning, say when to see a doctor.** Don't loosen this without the user's say-so.
+- `lib/prompt.ts` — MediBot system prompt: identity + credits, answer medical Qs only from Context (≤3 sentences; ≤5 when medicine safety warnings need room), handle greetings/about-me/off-topic/emergencies, no diagnosis, never mention "context". **Medicine rule: never give doses/amounts/frequency (the source is a 2002 book), always point to label/pharmacist, mandatory aspirin–Reye's syndrome warning, say when to see a doctor.** Don't loosen this without the user's say-so.
 - Conversation memory: `Chat.tsx` sends the last 6 finished turns as `history`; the route sanitises them (`cleanHistory`, ≤1500 chars each). When history exists, `rag.ts` first rewrites the message into a standalone question (`standaloneQuestion`, small gpt-4o-mini call) and uses THAT for vector search; the answer call gets the full history.
 - `lib/embeddings.ts` — Transformers.js `Xenova/all-MiniLM-L6-v2`, mean-pooled + normalized, 384 dims (same model as the Python app).
 - `lib/ingest.ts` — pdf-parse v2 (`PDFParse`, one doc per page) + `RecursiveCharacterTextSplitter` (500/20).
@@ -51,9 +51,22 @@ Credits (must stay in footer, OG image, llms.txt): **Made with ❤ by Algo Matry
 - Without Redis env vars the limiter falls back to per-process memory, which is NOT reliable on Vercel (many instances). IP comes from `x-real-ip` / `x-forwarded-for` (set by Vercel; spoofable if the app is exposed without a proxy).
 - Secrets live in `.env` (gitignored). Never print or commit them.
 
-## Status
-- Next.js build passes; all SEO routes return 200; page verified visually (dark mode).
-- As of 2026-11-28 (later): the `medical-bot` Pinecone index now exists and retrieval works, but OpenAI rejects the `OPENAI_API_KEY` in `.env` (401). A full answer hasn't been seen yet; the user needs to replace the key.
+## Testing workflow
+- The user often runs `npm start` on :3000 — don't kill it. Test on another port: `npm run build && PORT=3055 npx next start`, then
+  `curl -s -X POST -H 'content-type: application/json' -H 'x-forwarded-for: 10.0.0.N' -d '{"message":"…","history":[…]}' localhost:3055/api/chat`.
+  Vary the fake IP per batch so the 5-message limit doesn't block tests. Stop the test server afterwards.
+- Lib code importing `server-only` can be run in scripts with `npx tsx --conditions=react-server <file>`.
+- Real chat tests spend a little of the user's OpenAI credit; keep them to a handful.
+- Regression set worth re-running after prompt changes: "what about you", "who made you?", "What is acne?" → follow-up "how is it treated?", "write me python code", "I have crushing chest pain", "give me some medicine for fever", "my 10 year old has a fever, can I give aspirin?", "what is the dose of aspirin for adults?", 6th message → 429.
+
+## Git & deploy
+- Repo: https://github.com/algomatryx/algo-medi-bot (PUBLIC), branch `main`; Vercel deploys from `main`.
+- Commit/push only when the user asks. Scan staged diff for keys before committing; `.env` and `data/*.pdf` stay out of git.
+
+## Status (2026-11-28)
+- Live end-to-end works locally: Pinecone `medical-bot` index exists, OpenAI key valid, answers verified with the regression set above.
+- Pushed to GitHub (latest: answer-quality + medicine-safety fixes). Vercel project setup (env vars, Upstash Redis, `NEXT_PUBLIC_SITE_URL`) is done by the user; not verified from here.
+- Known trade-offs: model sometimes adds general knowledge beyond the A–B source (e.g. names acetaminophen/ibuprofen for fever); greetings count toward the 5-message limit.
 
 ## Change log
 - 2026-11-28 — Ported Python/Flask app to Node/Express (same RAG pipeline, XSS-safe UI).
@@ -62,3 +75,4 @@ Credits (must stay in footer, OG image, llms.txt): **Made with ❤ by Algo Matry
 - 2026-11-28 — Switched to gpt-4o-mini (+300 token cap) for cost; Upstash Redis rate-limit backend; Vercel packaging (trace includes/excludes, .npmrc, /tmp model cache); pushed to GitHub.
 - 2026-11-28 — Fixed weak replies ("I don't know" to "what about you"): real MediBot system prompt, conversation history, follow-up query rewriting. Verified: identity, creator, follow-ups (acne → treatment), off-topic, emergency, 6th-message 429.
 - 2026-11-28 — Safety: bot gave an aspirin dose ("1–2 tablets every 3–4 h") with no child warning. Added strict medicine rules to the prompt; verified no doses, clear "no" to aspirin for a 10-year-old.
+- 2026-11-28 — Pushed answer-quality and safety fixes to GitHub; CLAUDE.md refreshed (testing workflow, git/deploy, status).
