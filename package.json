@@ -1,0 +1,37 @@
+{
+  "name": "medical-chatbot",
+  "version": "2.0.0",
+  "private": true,
+  "description": "MediBot: RAG medical Q&A chatbot built with Next.js, Pinecone, OpenAI and local MiniLM embeddings",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "store-index": "tsx scripts/store-index.ts"
+  },
+  "engines": {
+    "node": ">=20.9"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@langchain/textsplitters": "^1.0.2",
+    "@pinecone-database/pinecone": "^9.2.0",
+    "@upstash/redis": "^1.41.1",
+    "dotenv": "^18.0.10",
+    "next": "16.4.6",
+    "openai": "^7.65.0",
+    "pdf-parse": "^2.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
